@@ -1,0 +1,46 @@
+# Serves a byte-for-byte copy of the new catalog.json at this repo's Pages address.
+# If a check fails, nothing is deployed and the last good copy stays up.
+name: mirror
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the new catalog.json
+        run: |
+          mkdir _site
+          cp index.html _site/
+          code=$(curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 1048576 \
+            --retry 3 --header 'Cache-Control: no-cache' --output _site/catalog.json --write-out '%{http_code}' \
+            https://digital-frontier-lda.github.io/daintree-plugin-catalog/catalog.json)
+          test "$code" = 200
+          # the plugins are the "entries" list; -s and length == 1 refuse an empty or doubled file
+          jq -es 'length == 1 and (.[0].entries | type == "array" and length > 0)' _site/catalog.json
+          sha256sum _site/catalog.json
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
